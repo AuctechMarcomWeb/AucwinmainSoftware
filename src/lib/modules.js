@@ -13,6 +13,7 @@ import {
   BarChart3,
   Briefcase,
   Building2,
+  LifeBuoy,
 } from "lucide-react";
 
 /** Every module in the product, with its own colour. Used by the home grid, sidebar and page headers. */
@@ -159,6 +160,15 @@ export const EXTRA_NAV = [
     bg: "#DCE6F2",
     blurb: "Create and manage separate companies",
     ownerOnly: true,
+  },
+  {
+    key: "help-support",
+    label: "Help & Support",
+    to: "/help-support",
+    icon: LifeBuoy,
+    color: "#0891B2",
+    bg: "#CFFAFE",
+    blurb: "Raise a support ticket for any issue",
   },
 ];
 

@@ -280,3 +280,10 @@ export const createCompany = (input) =>
   http.post("/api/platform/companies", input);
 export const updateCompany = (id, patch) =>
   http.patch(`/api/platform/companies/${id}`, patch);
+
+// ---------------- Help & Support ----------------
+export const getMyTickets = (page = 1, limit = 10) =>
+  http.get("/api/my-support", { page, limit });
+export const createTicket = (formData) =>
+  request("POST", "/api/my-support", { form: formData });
+export const getTicketById = (id) => http.get(`/api/my-support/${id}`);

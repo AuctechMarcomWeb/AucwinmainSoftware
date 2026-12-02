@@ -31,6 +31,7 @@ import ChatPage from "@/pages/Chat";
 import CalendarPage from "@/pages/Calendar";
 import IntegrationsPage from "@/pages/Integrations";
 import Companies from "@/pages/Companies";
+import HelpSupport from "@/pages/HelpSupport";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -95,6 +96,7 @@ export default function App() {
                 <Route element={<RequireOwner />}>
                   <Route path="companies" element={<Companies />} />
                 </Route>
+                <Route path="help-support" element={<HelpSupport />} />
                 <Route path="settings" element={<Settings />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>

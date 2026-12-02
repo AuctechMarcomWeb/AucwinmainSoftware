@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Home,
   KeyRound,
+  LifeBuoy,
   LogOut,
   Menu,
   Plus,
@@ -399,6 +400,17 @@ export default function Layout() {
         <div className="mt-auto flex min-h-[46px] max-h-[62px] flex-1 flex-col justify-end pt-2">
           <NavItem
             m={{
+              key: "help-support",
+              label: "Help & Support",
+              to: "/help-support",
+              icon: LifeBuoy,
+              color: "#0891B2",
+              bg: "#CFFAFE",
+            }}
+            onClick={close}
+          />
+          <NavItem
+            m={{
               key: "settings",
               label: "Settings",
               to: "/settings",
@@ -478,6 +490,15 @@ export default function Layout() {
                 <span className="hidden h-8 w-px bg-white/15 sm:block" />
               </>
             )}
+            <button
+              onClick={() => navigate("/help-support?new=1")}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[.07] px-3 py-2 text-[13px] font-semibold text-white/90 hover:bg-white/[.13] hover:text-white transition-colors"
+              title="Raise a support ticket"
+            >
+              <LifeBuoy size={15} className="text-cyan-400" />
+              New Ticket
+            </button>
+            <span className="hidden h-8 w-px bg-white/15 sm:block" />
             <UserMenu />
           </div>
         </header>
