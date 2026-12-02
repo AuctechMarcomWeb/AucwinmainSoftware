@@ -46,7 +46,7 @@ export const SERVICE_STATUSES = [
 export const PAYMENT_STATUSES = ["pending", "paid", "overdue", "refunded"];
 
 export const label = (s) =>
-  s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  s ? s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "";
 
 // ---------------- 0004 modules ----------------
 export const NOTE_COLORS = [

@@ -493,9 +493,8 @@ export default function HomePage() {
       clients: `${n} active`,
     }[m.countKey];
   };
-  const events = today.data ?? [];
+  const events = Array.isArray(today.data) ? today.data : [];
   const now = new Date();
-
   return (
     <div>
       {/* ---------- welcome banner ---------- */}

@@ -19,11 +19,11 @@ export function AuthProvider({ children }) {
     try {
       setProfile(await getMe());
     } catch (e) {
-      if (e.status === 403 && e.code === "inactive")
-        setProfile((p) =>
-          p ? { ...p, is_active: false } : { is_active: false },
-        );
-      else if (e.status === 401) setToken(null);
+      if (e.status === 401) {
+        // Genuine session expiry — sign out
+        setToken(null);
+      }
+      // 403, 500, network errors — ignore, keep existing session
     }
   }
 

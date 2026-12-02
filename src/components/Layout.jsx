@@ -194,7 +194,7 @@ function UserMenu() {
             {profile?.full_name}
           </span>
           <span className="block text-[11.5px] leading-tight text-[#B8C7DA]">
-            {profile ? label(profile.role) : ""}
+            {profile ? label(profile.role ?? '') : ""}
           </span>
         </span>
         <ChevronDown
@@ -417,7 +417,7 @@ export default function Layout() {
             {profile?.full_name}
           </div>
           <div className="truncate text-[12px] font-medium text-[#B8C7DA]">
-            {profile ? label(profile.role) : ""}
+            {profile ? label(profile.role ?? '') : ""}
             {profile?.department?.name ? ` · ${profile.department.name}` : ""}
           </div>
         </div>

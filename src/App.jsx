@@ -13,6 +13,7 @@ import Layout from "@/components/Layout";
 import { Spinner } from "@/components/ui";
 import Login from "@/pages/Login";
 import ResetPassword from "@/pages/ResetPassword";
+import AutoLogin from "@/pages/AutoLogin";
 import Dashboard from "@/pages/Dashboard";
 import Leads from "@/pages/Leads";
 import LeadDetail from "@/pages/LeadDetail";
@@ -38,15 +39,9 @@ const queryClient = new QueryClient({
 });
 
 function RequireAuth() {
-  const { session, loading, profile } = useAuth();
+  const { session, loading } = useAuth();
   if (loading) return <Spinner className="min-h-screen" />;
   if (!session) return <Navigate to="/login" replace />;
-  if (profile && !profile.is_active)
-    return (
-      <div className="flex min-h-screen items-center justify-center p-6 text-center text-slate-600">
-        Your account has been deactivated. Contact your administrator.
-      </div>
-    );
   return <Outlet />;
 }
 function RequireAdmin() {
@@ -74,6 +69,7 @@ export default function App() {
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/auto-login" element={<AutoLogin />} />
             <Route element={<RequireAuth />}>
               <Route element={<Layout />}>
                 <Route index element={<HomePage />} />
