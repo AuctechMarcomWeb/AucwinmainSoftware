@@ -18,19 +18,41 @@ export function AuthProvider({ children }) {
   async function loadProfile() {
     try {
       setProfile(await getMe());
+      return true;
     } catch (e) {
+      console.error("❌ Failed to load profile:", e.message);
       if (e.status === 401) {
         // Genuine session expiry — sign out
+        console.log("🔐 Token expired, signing out...");
         setToken(null);
+        setSession(null);
+        return false;
       }
       // 403, 500, network errors — ignore, keep existing session
+      return false;
     }
   }
 
   useEffect(() => {
     let mounted = true;
     (async () => {
-      if (getToken()) await loadProfile();
+      const token = getToken();
+      console.log("🔐 Auto-login check:", { 
+        hasToken: !!token, 
+        token: token ? `${token.substring(0, 20)}...` : 'none'
+      });
+
+      if (token) {
+        const success = await loadProfile();
+        if (success) {
+          console.log("✅ Auto-login successful");
+        } else {
+          console.log("⚠️ Auto-login failed - token invalid or profile load error");
+        }
+      } else {
+        console.log("⚠️ No token found, user needs to login");
+      }
+      
       if (mounted) setLoading(false);
     })();
     const off = onTokenChange((t) => {
