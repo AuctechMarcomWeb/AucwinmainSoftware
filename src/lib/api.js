@@ -116,6 +116,24 @@ export const getDashboardStats = (days = 30) =>
 export const getEmployeePerformance = () =>
   http.get("/api/employee-performance");
 
+// ---------------- Lead stages (admin-managed pipeline) ----------------
+export const getLeadStages = () => http.get("/api/lead-stages");
+export const createLeadStage = (input) => http.post("/api/lead-stages", input);
+export const updateLeadStage = (id, patch) =>
+  http.patch(`/api/lead-stages/${id}`, patch);
+export const reorderLeadStages = (order) =>
+  http.post("/api/lead-stages/reorder", { order });
+export const deleteLeadStage = (id) => http.del(`/api/lead-stages/${id}`);
+
+// ---------------- Masters (admin-managed lists: sources, designations, follow-up types) ----------------
+export const getMasters = (type) => http.get("/api/masters", { type });
+export const createMaster = (input) => http.post("/api/masters", input);
+export const updateMaster = (id, patch) =>
+  http.patch(`/api/masters/${id}`, patch);
+export const reorderMasters = (type, order) =>
+  http.post("/api/masters/reorder", { type, order });
+export const deleteMaster = (id) => http.del(`/api/masters/${id}`);
+
 // ---------------- Departments & profiles ----------------
 export const getDepartments = () => http.get("/api/departments");
 export const createDepartment = (name) =>
@@ -264,6 +282,8 @@ export const randomKey = (prefix) =>
 export const login = (email, password) =>
   http.post("/api/auth/login", { email, password });
 export const getMe = () => http.get("/api/auth/me");
+export const impersonate = (user_id) =>
+  http.post("/api/auth/impersonate", { user_id });
 export const changePassword = (current_password, password) =>
   http.post("/api/auth/password", { current_password, password });
 /** Admin sets a new password for a team member (they are signed out everywhere). */
@@ -287,3 +307,18 @@ export const getMyTickets = (page = 1, limit = 10) =>
 export const createTicket = (formData) =>
   request("POST", "/api/my-support", { form: formData });
 export const getTicketById = (id) => http.get(`/api/my-support/${id}`);
+
+// ---------------- Reports ----------------
+export const getAgentOutreachReport = (from, to) =>
+  http.get(
+    `/api/reports/agent-outreach?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+  );
+/** Paginated, filterable call log. params: { from, to, page, pageSize, agent, type, outcome, q } */
+export const getTeamCalls = (params = {}) =>
+  http.get("/api/reports/calls", params);
+/** The signed-in user's OWN calls. params: { from, to, page, pageSize, type, outcome, q } */
+export const getMyCalls = (params = {}) =>
+  http.get("/api/reports/my-calls", params);
+
+// ---------------- Admin Data Sources ----------------
+export const getDataSources = () => http.get("/api/data-sources");

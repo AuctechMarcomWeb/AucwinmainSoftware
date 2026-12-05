@@ -22,8 +22,13 @@ import ClientDetail from "@/pages/ClientDetail";
 import FollowUps from "@/pages/FollowUps";
 import Tasks from "@/pages/Tasks";
 import Employees from "@/pages/Employees";
+import Stages from "@/pages/Stages";
+import { LeadSources, Designations, FollowupTypes } from "@/pages/Masters";
 import Settings from "@/pages/Settings";
 import HomePage from "@/pages/Home";
+import Reports from "@/pages/Reports";
+import MyCalls from "@/pages/MyCalls";
+import DataSources from "@/pages/DataSources";
 import { Reminders, Meetings } from "@/pages/Scheduled";
 import TodoPage from "@/pages/Todo";
 import NotesPage from "@/pages/Notes";
@@ -40,9 +45,15 @@ const queryClient = new QueryClient({
 });
 
 function RequireAuth() {
-  const { session, loading } = useAuth();
+  const { session, loading, profile } = useAuth();
   if (loading) return <Spinner className="min-h-screen" />;
   if (!session) return <Navigate to="/login" replace />;
+  if (profile && !profile.is_active)
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6 text-center text-slate-600">
+        Your account has been deactivated. Contact your administrator.
+      </div>
+    );
   return <Outlet />;
 }
 function RequireAdmin() {
@@ -81,21 +92,42 @@ export default function App() {
                 <Route path="notes" element={<NotesPage />} />
                 <Route path="chat" element={<ChatPage />} />
                 <Route path="calendar" element={<CalendarPage />} />
+                <Route path="my-calls" element={<MyCalls />} />
+
                 <Route element={<RequireSuperAdmin />}>
                   <Route path="integrations" element={<IntegrationsPage />} />
                 </Route>
+
                 <Route path="leads" element={<Leads />} />
                 <Route path="leads/:id" element={<LeadDetail />} />
                 <Route path="clients" element={<Clients />} />
                 <Route path="clients/:id" element={<ClientDetail />} />
                 <Route path="follow-ups" element={<FollowUps />} />
                 <Route path="tasks" element={<Tasks />} />
+
                 <Route element={<RequireAdmin />}>
                   <Route path="employees" element={<Employees />} />
+                  <Route path="reports" element={<Reports />} />
+                  <Route path="data-sources" element={<DataSources />} />
+                  <Route path="stages" element={<Stages />} />
+                  <Route
+                    path="masters/lead-sources"
+                    element={<LeadSources />}
+                  />
+                  <Route
+                    path="masters/designations"
+                    element={<Designations />}
+                  />
+                  <Route
+                    path="masters/followup-types"
+                    element={<FollowupTypes />}
+                  />
                 </Route>
+
                 <Route element={<RequireOwner />}>
                   <Route path="companies" element={<Companies />} />
                 </Route>
+
                 <Route path="help-support" element={<HelpSupport />} />
                 <Route path="settings" element={<Settings />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
