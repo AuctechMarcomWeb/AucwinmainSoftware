@@ -30,9 +30,11 @@ const writeImpersonator = (v) => {
  * (same name as before so the rest of the app is unchanged).
  */
 export function AuthProvider({ children }) {
-  const [session, setSession] = useState(() =>
-    getToken() ? { token: getToken() } : null,
-  );
+  const [session, setSession] = useState(() => {
+    const token = getToken();
+    console.log('🔐 AuthProvider initial state:', { hasToken: !!token });
+    return token ? { token } : null;
+  });
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   // The original super admin's profile while impersonating, else null.
@@ -51,28 +53,54 @@ export function AuthProvider({ children }) {
   };
 
   async function loadProfile() {
+    console.log('📡 Loading profile from /api/auth/me...');
     try {
-      setProfile(await getMe());
+      const user = await getMe();
+      console.log('✅ Profile loaded:', user.email, user.role);
+      setProfile(user);
     } catch (e) {
+      console.error('❌ Profile load failed:', e.message, e.status);
       if (e.status === 403 && e.code === "inactive")
         setProfile((p) =>
           p ? { ...p, is_active: false } : { is_active: false },
         );
-      else if (e.status === 401) setToken(null);
+      else if (e.status === 401) {
+        console.error('❌ Unauthorized - clearing token');
+        setToken(null);
+      }
     }
   }
 
   useEffect(() => {
+    console.log('🔄 AuthProvider mounted');
     let mounted = true;
     (async () => {
-      if (getToken()) await loadProfile();
-      if (mounted) setLoading(false);
+      const token = getToken();
+      console.log('🔐 Initial token check:', { hasToken: !!token });
+      if (token) {
+        console.log('✅ Token found, loading profile...');
+        await loadProfile();
+      } else {
+        console.log('⚠️ No token found');
+      }
+      if (mounted) {
+        console.log('✅ AuthProvider loading complete');
+        setLoading(false);
+      }
     })();
     const off = onTokenChange((t) => {
+      console.log('🔄 Token changed:', t ? 'Token set' : 'Token cleared');
       setSession(t ? { token: t } : null);
-      if (!t) setProfile(null);
+      if (!t) {
+        setProfile(null);
+      } else {
+        // Token was set — reload profile
+        console.log('🔄 Loading profile after token change...');
+        loadProfile();
+      }
     });
     return () => {
+      console.log('🔄 AuthProvider unmounted');
       mounted = false;
       off();
     };

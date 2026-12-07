@@ -21,10 +21,21 @@ const workspaceListeners = new Set();
 
 // ── Token helpers ─────────────────────────────────────────────────────────────
 export function getToken() {
-  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+  try { 
+    const token = localStorage.getItem(TOKEN_KEY);
+    console.log('🔑 getToken:', token ? `${token.substring(0, 20)}...` : 'null');
+    return token;
+  } catch { return null; }
 }
 export function setToken(token) {
-  try { token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY); } catch {}
+  console.log('🔑 setToken called:', token ? `${token.substring(0, 20)}...` : 'null');
+  try { 
+    token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY); 
+    console.log('✅ Token saved to localStorage');
+  } catch (err) {
+    console.error('❌ Failed to save token:', err);
+  }
+  console.log('📢 Notifying', tokenListeners.size, 'token listeners');
   tokenListeners.forEach((fn) => fn(token));
 }
 export function onTokenChange(fn) { tokenListeners.add(fn); return () => tokenListeners.delete(fn); }
@@ -34,21 +45,51 @@ export function onTokenChange(fn) { tokenListeners.add(fn); return () => tokenLi
 /** Extract subdomain from current URL — e.g. aucwin-crm.localhost → "aucwin-crm" */
 function subdomainFromUrl() {
   try {
-    const host = window.location.hostname; // e.g. "aucwin-crm.localhost"
-    if (!host.includes(".")) return "";    // plain "localhost" — no subdomain
-    const sub = host.split(".")[0];
-    // Ignore common non-workspace subdomains
-    if (["www", "app", "admin", "localhost"].includes(sub)) return "";
-    return sub;
-  } catch { return ""; }
+    const host = window.location.hostname; // e.g. "aucwin-crm.localhost" or "acme.aucwin.com"
+    
+    // Plain hostname with no dots - no subdomain
+    if (!host.includes(".")) return "";
+    
+    const parts = host.split(".");
+    
+    // For localhost: subdomain.localhost → return "subdomain"
+    if (parts[parts.length - 1] === "localhost") {
+      return parts.length > 1 ? parts[0] : "";
+    }
+    
+    // For regular domains: subdomain.example.com → return "subdomain"
+    // But ignore common non-workspace prefixes
+    const sub = parts[0];
+    if (["www", "app", "admin", "api", "localhost"].includes(sub)) return "";
+    
+    // If domain has 3+ parts, first part is the subdomain
+    if (parts.length >= 3) {
+      return sub;
+    }
+    
+    return "";
+  } catch { 
+    return ""; 
+  }
 }
 
 export function getWorkspace() {
   // URL subdomain takes priority over localStorage
-  return subdomainFromUrl() || (localStorage.getItem(WORKSPACE_KEY) ?? "");
+  const urlSub = subdomainFromUrl();
+  const storedSub = localStorage.getItem(WORKSPACE_KEY) ?? "";
+  const workspace = urlSub || storedSub;
+  console.log('🏢 getWorkspace:', { urlSub, storedSub, resolved: workspace });
+  return workspace;
 }
 export function setWorkspace(subdomain) {
-  try { subdomain ? localStorage.setItem(WORKSPACE_KEY, subdomain) : localStorage.removeItem(WORKSPACE_KEY); } catch {}
+  console.log('🏢 setWorkspace called:', subdomain);
+  try { 
+    subdomain ? localStorage.setItem(WORKSPACE_KEY, subdomain) : localStorage.removeItem(WORKSPACE_KEY); 
+    console.log('✅ Workspace saved to localStorage');
+  } catch (err) {
+    console.error('❌ Failed to save workspace:', err);
+  }
+  console.log('📢 Notifying', workspaceListeners.size, 'workspace listeners');
   workspaceListeners.forEach((fn) => fn(subdomain));
 }
 export function onWorkspaceChange(fn) { workspaceListeners.add(fn); return () => workspaceListeners.delete(fn); }
@@ -85,6 +126,8 @@ export async function request(method, path, { query, body, form } = {}) {
   const workspace = getWorkspace();
   if (workspace) headers["x-workspace-id"] = workspace;
 
+  console.log(`🌐 ${method} ${path}`, { workspace, hasToken: !!token });
+
   if (body !== undefined && !form) headers["Content-Type"] = "application/json";
 
   let res;
@@ -94,7 +137,8 @@ export async function request(method, path, { query, body, form } = {}) {
       headers,
       body: form ? form : body !== undefined ? JSON.stringify(body) : undefined,
     });
-  } catch {
+  } catch (err) {
+    console.error('❌ Network error:', err);
     throw new ApiError("Cannot reach the server. Check your internet connection.", 0, "network");
   }
 
@@ -105,12 +149,18 @@ export async function request(method, path, { query, body, form } = {}) {
   }
 
   if (!res.ok) {
+    console.error(`❌ Request failed (${res.status}):`, path, data);
     // Backend now wraps errors in { statusCode, success, message }
     const msg = (data && (data.message || data.error)) || `Request failed (${res.status})`;
     // Session expired → sign out everywhere (but NOT on /api/auth/login itself)
-    if (res.status === 401 && token && path !== "/api/auth/login") setToken(null);
+    if (res.status === 401 && token && path !== "/api/auth/login") {
+      console.error('❌ 401 Unauthorized - clearing token');
+      setToken(null);
+    }
     throw new ApiError(msg, res.status, data && (data.code || data.reason));
   }
+
+  console.log(`✅ ${method} ${path} success`);
 
   // Backend wraps success in { statusCode, success, data, message }
   // Unwrap transparently so callers stay unchanged
