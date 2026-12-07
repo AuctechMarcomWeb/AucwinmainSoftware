@@ -29,17 +29,24 @@ import {
   UserPlus,
   Users,
   X,
+  Minus,
+  Maximize2,
 } from "lucide-react";
 import {
+  bulkAssignLeads,
+  bulkDeleteLeads,
   deleteLead,
   exportLeads,
   getDashboardStats,
   getLeads,
+  getMasters,
   getProfiles,
   importLeads,
+  logCall,
 } from "@/lib/api";
 import { errMsg } from "@/lib/http";
 import { useAuth } from "@/lib/auth";
+import { telUri } from "@/lib/phone";
 import {
   LEAD_SOURCES,
   LEAD_STATUSES,
@@ -61,8 +68,9 @@ import {
 } from "@/components/ui";
 import { ModuleHeader } from "@/components/Layout";
 import { LeadForm } from "@/components/forms";
+import { useStages } from "@/lib/stages";
 
-const PAGE_SIZE = 25;
+const PAGE_SIZES = [25, 50, 100, 150, 200];
 const SORTS = [
   { value: "created_at", label: "Date added" },
   { value: "name", label: "Name" },
@@ -82,14 +90,15 @@ const SOURCE_ICON = {
 };
 
 function StatusPill({ value }) {
-  const c = toneOf(value);
+  const { labelOf, colorOf } = useStages();
+  const c = colorOf(value);
   return (
     <span
       className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-bold"
       style={{ color: c, background: c + "17" }}
     >
       <span className="h-1.5 w-1.5 rounded-full" style={{ background: c }} />
-      {label(value)}
+      {labelOf(value)}
     </span>
   );
 }
@@ -104,17 +113,38 @@ function SourceChip({ value }) {
 }
 
 export default function Leads() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, profile } = useAuth();
   const qc = useQueryClient();
+  const {
+    keys: stageKeys,
+    openKeys,
+    labelOf: stageLabel,
+    colorOf: stageColor,
+  } = useStages();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const search = params.get("q") ?? "";
   const status = params.get("status") ?? "";
   const source = params.get("source") ?? "";
+  const sourceDataset = params.get("source_dataset") ?? "";
   const assigned = params.get("assigned") ?? "";
+  const myAssigned = isAdmin && !!profile?.id && assigned === "my_assigned";
+  const noPhone = params.get("no_phone") === "1";
+  const noEmail = params.get("no_email") === "1";
+  const neverContacted = params.get("never_contacted") === "1";
+  const converted = params.get("converted") === "1";
+  const createdBy = params.get("created_by") ?? "";
+  const dateFrom = params.get("date_from") ?? "";
+  const dateTo = params.get("date_to") ?? "";
+  const minValue = params.get("min_value") ?? "";
+  const maxValue = params.get("max_value") ?? "";
   const sort = params.get("sort") ?? "created_at";
   const dir = params.get("dir") ?? "desc";
   const page = Number(params.get("page") ?? 0);
+  const pageSize = Math.min(
+    200,
+    Math.max(25, Number(params.get("size")) || 25),
+  );
   const setP = (k, v) => {
     const n = new URLSearchParams(params);
     if (v) n.set(k, v);
@@ -134,21 +164,50 @@ export default function Leads() {
   }, [params, setParams]);
   const [del, setDel] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [selected, setSelected] = useState(() => new Set());
+  const [selectAllMatching, setSelectAllMatching] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [bulkDelOpen, setBulkDelOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  // The full filter set — shared by the list query and the bulk actions, so a
+  // "select all matching" assign/delete uses exactly what's on screen.
+  const filterParams = {
+    search,
+    status,
+    source,
+    source_dataset: sourceDataset,
+    assigned_to: myAssigned ? profile.id : assigned,
+    no_phone: noPhone ? "1" : undefined,
+    no_email: noEmail ? "1" : undefined,
+    never_contacted: neverContacted ? "1" : undefined,
+    converted: converted ? "1" : undefined,
+    created_by: createdBy || undefined,
+    date_from: dateFrom || undefined,
+    date_to: dateTo || undefined,
+    min_value: minValue || undefined,
+    max_value: maxValue || undefined,
+  };
 
   const leads = useQuery({
-    queryKey: ["leads", { search, status, source, assigned, sort, dir, page }],
-    queryFn: () =>
-      getLeads({
-        search,
-        status,
-        source,
-        assigned_to: assigned,
-        sort,
-        dir,
-        page,
-        pageSize: PAGE_SIZE,
-      }),
-    placeholderData: (p) => p,
+    queryKey: ["leads", { ...filterParams, sort, dir, page: myAssigned ? 0 : page, pageSize: myAssigned ? 500 : pageSize, myAssigned }],
+    queryFn: async () => {
+      if (!myAssigned) return getLeads({ ...filterParams, sort, dir, page, pageSize });
+      const batchSize = 500;
+      const first = await getLeads({ ...filterParams, sort, dir, page: 0, pageSize: batchSize });
+      const all = [...(first.rows ?? [])];
+      for (let i = 1; i < Math.ceil((first.count ?? all.length) / batchSize); i++) {
+        const next = await getLeads({ ...filterParams, sort, dir, page: i, pageSize: batchSize });
+        all.push(...(next.rows ?? []));
+      }
+      const id = String(profile.id);
+      const unique = new Map();
+      for (const lead of all) {
+        if (String(lead.assigned_to ?? lead.assignee?.id ?? "") === id) unique.set(lead.id, lead);
+      }
+      return { rows: [...unique.values()], count: unique.size };
+    },
+    placeholderData: myAssigned ? undefined : (p, previousQuery) => previousQuery?.queryKey?.[1]?.myAssigned ? undefined : p,
   });
   // counts per stage + money in the pipeline (same numbers as the Overview page)
   const stats = useQuery({
@@ -160,6 +219,11 @@ export default function Leads() {
     queryFn: getProfiles,
     enabled: isAdmin,
   });
+  // Source filter options come from the admin-managed Masters list.
+  const sources = useQuery({
+    queryKey: ["masters", "lead_source"],
+    queryFn: () => getMasters("lead_source"),
+  });
   const remove = useMutation({
     mutationFn: deleteLead,
     onSuccess: () => {
@@ -170,14 +234,126 @@ export default function Leads() {
     },
     onError: (e) => toast.error(errMsg(e)),
   });
+  // Log an outbound call when the row's Call link is used, so it reaches Reports.
+  const logCallM = useMutation({
+    mutationFn: (id) => logCall(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["employee_performance"] });
+      qc.invalidateQueries({ queryKey: ["agent-outreach"] });
+    },
+  });
+
+  const assignMutation = useMutation({
+    mutationFn: ({ assigned_to, mode }) =>
+      selectAllMatching && !myAssigned
+        ? bulkAssignLeads({
+            assigned_to,
+            mode,
+            all: true,
+            filter: filterParams,
+          })
+        : bulkAssignLeads({ assigned_to, mode, ids: Array.from(selected) }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success(`${res?.modified ?? 0} lead(s) updated`);
+      clearSelection();
+      setAssignOpen(false);
+    },
+    onError: (e) => toast.error(errMsg(e)),
+  });
+
+  const bulkDelete = useMutation({
+    mutationFn: () =>
+      selectAllMatching && !myAssigned
+        ? bulkDeleteLeads({ all: true, filter: filterParams })
+        : bulkDeleteLeads({ ids: Array.from(selected) }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success(`${res?.deleted ?? 0} lead(s) deleted`);
+      clearSelection();
+      setBulkDelOpen(false);
+    },
+    onError: (e) => toast.error(errMsg(e)),
+  });
 
   const count = leads.data?.count ?? 0;
-  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
-  const rows = leads.data?.rows ?? [];
+  const pages = Math.max(1, Math.ceil(count / pageSize));
+  const rows = myAssigned ? (leads.data?.rows ?? []).slice(page * pageSize, (page + 1) * pageSize) : leads.data?.rows ?? [];
   const by = stats.data?.leads_by_status ?? {};
   const total = Object.values(by).reduce((a, b) => a + b, 0);
-  const open = ACTIVE_LEAD_STATUSES.reduce((n, key) => n + (by[key] || 0), 0);
-  const filtersOn = !!(search || source || assigned || status);
+  const open = openKeys.reduce((n, key) => n + (by[key] || 0), 0);
+  const filtersOn = !!(
+    search ||
+    source ||
+    sourceDataset ||
+    assigned ||
+    status ||
+    noPhone ||
+    noEmail ||
+    neverContacted ||
+    converted ||
+    createdBy ||
+    dateFrom ||
+    dateTo ||
+    minValue ||
+    maxValue
+  );
+  // How many of the "More filters" are active (for the badge on the button).
+  const moreCount = [
+    noEmail,
+    neverContacted,
+    converted,
+    createdBy,
+    dateFrom,
+    dateTo,
+    minValue,
+    maxValue,
+  ].filter(Boolean).length;
+
+  const pageIds = rows.map((l) => l.id);
+  const allOnPageChecked =
+    pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const toggleOne = (id) =>
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const toggleAllOnPage = () =>
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (allOnPageChecked) pageIds.forEach((id) => n.delete(id));
+      else pageIds.forEach((id) => n.add(id));
+      return n;
+    });
+  const clearSelection = () => {
+    setSelected(new Set());
+    setSelectAllMatching(false);
+  };
+  // reset selection whenever the visible set changes
+  useEffect(() => {
+    setSelected(new Set());
+    setSelectAllMatching(false);
+  }, [
+    page,
+    pageSize,
+    search,
+    status,
+    source,
+    sourceDataset,
+    assigned,
+    sort,
+    dir,
+  ]);
+  const selectedCount = selectAllMatching ? count : selected.size;
+  // Does any lead being assigned already have an owner? If not, it's a first-time
+  // assignment and the Transfer/Keep-in-both choice is meaningless — we hide it.
+  const assigningToOwned = selectAllMatching
+    ? assigned !== "unassigned"
+    : (leads.data?.rows || []).some((l) => selected.has(l.id) && l.assignee);
 
   async function doExport() {
     try {
@@ -348,7 +524,14 @@ export default function Leads() {
               <Select
                 value={source}
                 onChange={(e) => setP("source", e.target.value)}
-                options={enumOptions(LEAD_SOURCES)}
+                options={
+                  (sources.data ?? []).length
+                    ? sources.data.map((s) => ({
+                        value: s.key,
+                        label: s.label,
+                      }))
+                    : enumOptions(LEAD_SOURCES)
+                }
                 placeholder="All sources"
               />
             </div>
@@ -357,14 +540,48 @@ export default function Leads() {
                 <Select
                   value={assigned}
                   onChange={(e) => setP("assigned", e.target.value)}
-                  options={(profiles.data ?? []).map((p) => ({
-                    value: p.id,
-                    label: p.full_name,
-                  }))}
-                  placeholder="All employees"
+                  options={[
+                    ...(profile?.id ? [{ value: "my_assigned", label: "Assigned to Me" }] : []),
+                    { value: "unassigned", label: "Unassigned" },
+                    ...(profiles.data ?? []).map((p) => ({
+                      value: p.id,
+                      label: p.full_name,
+                    })),
+                  ]}
+                  placeholder="All team members"
                 />
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => setP("no_phone", noPhone ? "" : "1")}
+              title="Show only leads with no phone number"
+              className={clsx(
+                "inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition-colors",
+                noPhone
+                  ? "border-rose-300 bg-rose-50 text-rose-700"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+              )}
+            >
+              <Phone size={14} /> No phone
+            </button>
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              className={clsx(
+                "inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition-colors",
+                moreOpen || moreCount
+                  ? "border-teal-300 bg-teal-50 text-teal-700"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+              )}
+            >
+              More filters
+              {moreCount > 0 && (
+                <span className="rounded-full bg-teal-600 px-1.5 text-[11px] font-bold text-white">
+                  {moreCount}
+                </span>
+              )}
+            </button>
             <div className="col-span-2 flex gap-2 sm:col-span-1">
               <div className="flex-1 sm:w-40">
                 <Select
@@ -392,12 +609,95 @@ export default function Leads() {
               </button>
             </div>
           </div>
+          {moreOpen && (
+            <div className="grid grid-cols-1 gap-3 border-t border-mist-2 bg-slate-50/60 px-4 py-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4">
+                {[
+                  ["no_email", noEmail, "No email"],
+                  ["never_contacted", neverContacted, "Never contacted"],
+                  ["converted", converted, "Converted"],
+                ].map(([key, on, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setP(key, on ? "" : "1")}
+                    className={clsx(
+                      "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                      on
+                        ? "border-teal-300 bg-teal-50 text-teal-700"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {isAdmin && (
+                <label className="text-xs font-semibold text-slate-500">
+                  Created / imported by
+                  <div className="mt-1">
+                    <Select
+                      value={createdBy}
+                      onChange={(e) => setP("created_by", e.target.value)}
+                      options={(profiles.data ?? []).map((p) => ({
+                        value: p.id,
+                        label: p.full_name,
+                      }))}
+                      placeholder="Anyone"
+                    />
+                  </div>
+                </label>
+              )}
+              <label className="text-xs font-semibold text-slate-500">
+                Added from
+                <input
+                  type="date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={(e) => setP("date_from", e.target.value)}
+                  className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-2 text-sm"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-500">
+                Added to
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(e) => setP("date_to", e.target.value)}
+                  className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-2 text-sm"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-xs font-semibold text-slate-500">
+                  Min value
+                  <input
+                    type="number"
+                    value={minValue}
+                    onChange={(e) => setP("min_value", e.target.value)}
+                    placeholder="0"
+                    className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-2 text-sm"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-500">
+                  Max value
+                  <input
+                    type="number"
+                    value={maxValue}
+                    onChange={(e) => setP("max_value", e.target.value)}
+                    placeholder="Any"
+                    className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-2 text-sm"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
         </div>
         {/* ---------- stage tabs ---------- */}
         <div className="flex items-center gap-1 overflow-x-auto border-b border-mist-2 bg-slate-50/60 px-3 py-2 [scrollbar-width:none]">
           {[
             ["", "All", total],
-            ...LEAD_STATUSES.map((st) => [st, label(st), by[st] || 0]),
+            ...stageKeys.map((st) => [st, stageLabel(st), by[st] || 0]),
           ].map(([v, l, n]) => {
             const on = status === v;
             return (
@@ -414,7 +714,7 @@ export default function Leads() {
                 {v && (
                   <span
                     className="h-2 w-2 rounded-full"
-                    style={{ background: toneOf(v) }}
+                    style={{ background: stageColor(v) }}
                   />
                 )}
                 {l}
@@ -477,6 +777,42 @@ export default function Leads() {
           </div>
         ) : (
           <>
+            {isAdmin && selectedCount > 0 && (
+              <div className="flex flex-wrap items-center gap-3 border-b border-teal-200 bg-teal-50 px-5 py-2.5 text-[13px]">
+                <span className="font-semibold text-teal-900">
+                  {selectedCount} selected
+                </span>
+                {allOnPageChecked &&
+                  !myAssigned &&
+                  !selectAllMatching &&
+                  count > rows.length && (
+                    <button
+                      className="font-semibold text-teal-700 underline hover:text-teal-900"
+                      onClick={() => setSelectAllMatching(true)}
+                    >
+                      Select all {count} matching
+                    </button>
+                  )}
+                <button
+                  className="btn-primary ml-auto py-1.5"
+                  onClick={() => setAssignOpen(true)}
+                >
+                  <UserPlus size={15} /> Assign to…
+                </button>
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white hover:bg-rose-700"
+                  onClick={() => setBulkDelOpen(true)}
+                >
+                  <Trash2 size={15} /> Delete
+                </button>
+                <button
+                  className="btn-secondary py-1.5"
+                  onClick={clearSelection}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
             {/* desktop table */}
             <div
               className={clsx(
@@ -487,7 +823,22 @@ export default function Leads() {
               <table className="w-full text-left text-[13.5px]">
                 <thead>
                   <tr className="border-b border-mist-2 text-[11.5px] font-bold uppercase tracking-[.08em] text-slate-500">
-                    <th className="py-3 pl-5 pr-3">Lead</th>
+                    {isAdmin && (
+                      <th className="w-0 py-3 pl-5 pr-2">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-teal-600"
+                          checked={allOnPageChecked}
+                          onChange={toggleAllOnPage}
+                          aria-label="Select all on this page"
+                        />
+                      </th>
+                    )}
+                    <th
+                      className={clsx("py-3 pr-3", isAdmin ? "pl-2" : "pl-5")}
+                    >
+                      Lead
+                    </th>
                     <th className="px-3">Contact</th>
                     <th className="px-3">Stage</th>
                     <th className="px-3">Source</th>
@@ -504,7 +855,23 @@ export default function Leads() {
                       className="group cursor-pointer transition-colors hover:bg-teal-50/40"
                       onClick={() => navigate(`/leads/${l.id}`)}
                     >
-                      <td className="py-3 pl-5 pr-3">
+                      {isAdmin && (
+                        <td
+                          className="w-0 pl-5 pr-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-teal-600"
+                            checked={selected.has(l.id)}
+                            onChange={() => toggleOne(l.id)}
+                            aria-label={`Select ${l.name}`}
+                          />
+                        </td>
+                      )}
+                      <td
+                        className={clsx("py-3 pr-3", isAdmin ? "pl-2" : "pl-5")}
+                      >
                         <div className="flex items-center gap-3">
                           <Avatar name={l.name} size={38} />
                           <div className="min-w-0">
@@ -536,8 +903,11 @@ export default function Leads() {
                           <div className="space-y-0.5 text-[12.5px]">
                             {l.phone && (
                               <a
-                                href={`tel:${l.phone}`}
-                                onClick={(e) => e.stopPropagation()}
+                                href={telUri(l.phone)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  logCallM.mutate(l.id);
+                                }}
                                 className="flex items-center gap-1.5 font-medium text-slate-700 hover:text-teal-700 num"
                               >
                                 <Phone size={12} className="text-slate-400" />{" "}
@@ -579,16 +949,28 @@ export default function Leads() {
                         {money(l.estimated_value)}
                       </td>
                       <td className="px-3">
-                        {l.assignee ? (
-                          <span className="flex items-center gap-2 whitespace-nowrap text-[13px] font-medium text-slate-700">
-                            <Avatar name={l.assignee.full_name} size={24} />
-                            {l.assignee.full_name}
-                          </span>
-                        ) : (
-                          <span className="text-[12.5px] text-slate-400">
-                            Unassigned
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5 whitespace-nowrap">
+                          {l.assignee ? (
+                            <span className="flex items-center gap-2 text-[13px] font-medium text-slate-700">
+                              <Avatar name={l.assignee.full_name} size={24} />
+                              {l.assignee.full_name}
+                            </span>
+                          ) : (
+                            <span className="text-[12.5px] text-slate-400">
+                              Unassigned
+                            </span>
+                          )}
+                          {l.shared_with?.length > 0 && (
+                            <span
+                              className="rounded-full bg-teal-100 px-1.5 py-0.5 text-[11px] font-bold text-teal-700"
+                              title={`Also: ${l.shared_with
+                                .map((s) => s.full_name)
+                                .join(", ")}`}
+                            >
+                              +{l.shared_with.length}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td
                         className="whitespace-nowrap px-3 text-[12.5px] text-slate-500"
@@ -645,6 +1027,12 @@ export default function Leads() {
                             · {l.assignee.full_name}
                           </span>
                         )}
+                        {l.shared_with?.length > 0 && (
+                          <span className="font-semibold text-teal-700">
+                            {" "}
+                            +{l.shared_with.length}
+                          </span>
+                        )}
                       </p>
                     </div>
                     {actions(l)}
@@ -655,14 +1043,35 @@ export default function Leads() {
 
             {/* ---------- paging ---------- */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-mist-2 bg-slate-50/60 px-5 py-2.5 text-[12.5px] text-slate-500">
-              <span>
-                Showing{" "}
-                <b className="text-ink num">
-                  {page * PAGE_SIZE + 1}–
-                  {Math.min(count, (page + 1) * PAGE_SIZE)}
-                </b>{" "}
-                of <b className="text-ink num">{count}</b> leads
-              </span>
+              <div className="flex items-center gap-3">
+                <span>
+                  Showing{" "}
+                  <b className="text-ink num">
+                    {count === 0 ? 0 : page * pageSize + 1}–
+                    {Math.min(count, (page + 1) * pageSize)}
+                  </b>{" "}
+                  of <b className="text-ink num">{count}</b> leads
+                </span>
+                <label className="flex items-center gap-1.5 text-slate-500">
+                  <span className="hidden sm:inline">Per page</span>
+                  <select
+                    className="rounded-lg border border-mist-2 bg-white px-2 py-1 text-[12.5px] font-semibold text-ink"
+                    value={pageSize}
+                    onChange={(e) =>
+                      setP(
+                        "size",
+                        e.target.value === "25" ? "" : e.target.value,
+                      )
+                    }
+                  >
+                    {PAGE_SIZES.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
               {pages > 1 && (
                 <div className="flex items-center gap-1">
                   <button
@@ -736,22 +1145,153 @@ export default function Leads() {
         onConfirm={() => del && remove.mutate(del.id)}
         busy={remove.isPending}
       />
+      <ConfirmDialog
+        open={bulkDelOpen}
+        onClose={() => setBulkDelOpen(false)}
+        title={`Delete ${selectedCount} lead${selectedCount === 1 ? "" : "s"}`}
+        message={`Permanently delete ${selectedCount} lead${
+          selectedCount === 1 ? "" : "s"
+        } and all their follow-ups, documents and history? This cannot be undone.`}
+        onConfirm={() => bulkDelete.mutate()}
+        busy={bulkDelete.isPending}
+      />
       <ImportModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
         profiles={profiles.data ?? []}
       />
+      <AssignLeadsModal
+        open={assignOpen}
+        onClose={() => setAssignOpen(false)}
+        profiles={profiles.data ?? []}
+        count={selectedCount}
+        showModes={assigningToOwned}
+        busy={assignMutation.isPending}
+        onConfirm={(payload) => assignMutation.mutate(payload)}
+      />
     </div>
+  );
+}
+
+function AssignLeadsModal({
+  open,
+  onClose,
+  profiles = [],
+  count = 0,
+  showModes = true,
+  onConfirm,
+  busy,
+}) {
+  const [agent, setAgent] = useState("");
+  useEffect(() => {
+    if (!open) setAgent("");
+  }, [open]);
+  const { profile } = useAuth();
+  const roleLabel = (r) =>
+    r === "super_admin" ? "Super Admin" : r === "admin" ? "Admin" : "Agent";
+  // Allow the signed-in super admin to assign leads to themselves.
+  const targets = profiles.filter(
+    (p) => p.is_active !== false &&
+      (p.role !== "super_admin" || p.id === profile?.id),
+  );
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={`Assign ${count} lead${count === 1 ? "" : "s"}`}
+    >
+      <div className="space-y-4">
+        <div>
+          <label className="mb-1 block text-[13px] font-semibold text-slate-600">
+            Assign to
+          </label>
+          <Select
+            value={agent}
+            onChange={(e) => setAgent(e.target.value)}
+            options={targets.map((p) => ({
+              value: p.id,
+              label: `${p.full_name} — ${roleLabel(p.role)}${p.id === profile?.id ? " (You)" : ""}`,
+            }))}
+            placeholder="Choose an assignee…"
+          />
+        </div>
+        {showModes ? (
+          <>
+            <p className="text-[12.5px] leading-relaxed text-slate-500">
+              Some of these leads already belong to someone else — choose what
+              happens:
+            </p>
+            <div className="space-y-2">
+              {/* Primary / default: one lead = one person */}
+              <button
+                type="button"
+                disabled={!agent || busy}
+                onClick={() =>
+                  onConfirm({ assigned_to: agent, mode: "transfer" })
+                }
+                className="w-full rounded-xl border-2 border-teal-500 bg-teal-500 p-3 text-left text-white transition hover:bg-teal-600 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <span className="block text-[13.5px] font-bold">
+                  Transfer{" "}
+                  <span className="font-semibold text-teal-100">· default</span>
+                </span>
+                <span className="mt-0.5 block text-[12px] text-teal-50">
+                  Give the lead to this person only. Removed from the previous
+                  owner — one lead stays with one person. Stage &amp; history
+                  kept as-is.
+                </span>
+              </button>
+              {/* Secondary: share a lead across two people */}
+              <button
+                type="button"
+                disabled={!agent || busy}
+                onClick={() => onConfirm({ assigned_to: agent, mode: "share" })}
+                className="w-full rounded-xl border border-mist-2 bg-white p-3 text-left transition hover:border-teal-400 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <span className="block text-[13px] font-bold text-slate-600">
+                  Keep in both{" "}
+                  <span className="font-semibold text-slate-400">
+                    · shares with 2 people
+                  </span>
+                </span>
+                <span className="mt-0.5 block text-[12px] text-slate-500">
+                  Add this person as well; the current owner also keeps the
+                  lead. Use only when two people should work it together.
+                </span>
+              </button>
+            </div>
+          </>
+        ) : (
+          // First-time assignment (leads have no owner yet) — no choice needed.
+          <button
+            type="button"
+            disabled={!agent || busy}
+            onClick={() => onConfirm({ assigned_to: agent, mode: "transfer" })}
+            className="w-full rounded-xl border-2 border-teal-500 bg-teal-500 px-4 py-2.5 text-center text-[14px] font-bold text-white transition hover:bg-teal-600 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Assign {count} lead{count === 1 ? "" : "s"}
+          </button>
+        )}
+        {busy && (
+          <p className="text-center text-[12.5px] text-slate-400">Updating…</p>
+        )}
+      </div>
+    </Modal>
   );
 }
 
 function ImportModal({ open, onClose, profiles = [] }) {
   const qc = useQueryClient();
   const fileRef = useRef(null);
+  const [datasetName, setDatasetName] = useState("");
   const [parsed, setParsed] = useState(null); // { all, withContact, sourceRows }
   const [onlyContact, setOnlyContact] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
+  const [pct, setPct] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
+  const [minimized, setMinimized] = useState(false);
+  const cancelRef = useRef(false);
   const rows = useMemo(
     () => (!parsed ? [] : onlyContact ? parsed.withContact : parsed.all),
     [parsed, onlyContact],
@@ -1041,20 +1581,34 @@ function ImportModal({ open, onClose, profiles = [] }) {
       if (!value) throw new Error(`Excel workbook is missing ${path}`);
       return new DOMParser().parseFromString(value, "application/xml");
     };
+    // Some exporters namespace-prefix every OOXML tag (<x:worksheet>,
+    // <x:sheet>, <x:row>, <x:c>) instead of writing them plain. Match on
+    // localName so both styles parse identically.
+    const byTag = (node, local) =>
+      [...node.getElementsByTagName("*")].filter(
+        (el) => el.localName === local,
+      );
+    const firstByTag = (node, local) => byTag(node, local)[0] || null;
+    const relIdOf = (el) =>
+      el.getAttribute("r:id") ||
+      [...el.attributes].find((a) => a.localName === "id")?.value ||
+      null;
     const sharedDoc = entries.has("xl/sharedStrings.xml")
       ? xml("xl/sharedStrings.xml")
       : null;
     const shared = sharedDoc
-      ? [...sharedDoc.getElementsByTagName("si")].map((si) =>
-          [...si.getElementsByTagName("t")].map((t) => t.textContent).join(""),
+      ? byTag(sharedDoc, "si").map((si) =>
+          byTag(si, "t")
+            .map((t) => t.textContent)
+            .join(""),
         )
       : [];
     const workbook = xml("xl/workbook.xml");
-    const firstSheet = workbook.getElementsByTagName("sheet")[0];
+    const firstSheet = firstByTag(workbook, "sheet");
     if (!firstSheet) throw new Error("No worksheet found in this Excel file.");
-    const relId = firstSheet.getAttribute("r:id");
+    const relId = relIdOf(firstSheet);
     const rels = xml("xl/_rels/workbook.xml.rels");
-    const relation = [...rels.getElementsByTagName("Relationship")].find(
+    const relation = byTag(rels, "Relationship").find(
       (r) => r.getAttribute("Id") === relId,
     );
     if (!relation)
@@ -1066,11 +1620,11 @@ function ImportModal({ open, onClose, profiles = [] }) {
       ? target
       : `xl/${target.replace(/^\.\//, "")}`;
     const sheet = xml(sheetPath);
-    const rows = [...sheet.getElementsByTagName("row")];
+    const rows = byTag(sheet, "row");
     if (!rows.length) return [];
     const matrix = rows.map((row) => {
       const values = [];
-      [...row.getElementsByTagName("c")].forEach((cell) => {
+      byTag(row, "c").forEach((cell) => {
         const letters =
           (cell.getAttribute("r") || "A1").match(/[A-Z]+/i)?.[0] || "A";
         let col = 0;
@@ -1079,10 +1633,10 @@ function ImportModal({ open, onClose, profiles = [] }) {
         const type = cell.getAttribute("t");
         const value =
           type === "inlineStr"
-            ? [...cell.getElementsByTagName("t")]
+            ? byTag(cell, "t")
                 .map((t) => t.textContent)
                 .join("")
-            : (cell.getElementsByTagName("v")[0]?.textContent ?? "");
+            : (firstByTag(cell, "v")?.textContent ?? "");
         values[col - 1] = type === "s" ? (shared[Number(value)] ?? "") : value;
       });
       return values;
@@ -1094,6 +1648,7 @@ function ImportModal({ open, onClose, profiles = [] }) {
   }
 
   async function parse(file) {
+    setDatasetName(file.name);
     try {
       const extension = file.name.split(".").pop().toLowerCase();
       let sourceRows;
@@ -1131,27 +1686,43 @@ function ImportModal({ open, onClose, profiles = [] }) {
   }
   function reset() {
     setParsed(null);
+    setDatasetName("");
     setProgress("");
     if (fileRef.current) fileRef.current.value = "";
   }
+  function requestCancel() {
+    if (busy) {
+      cancelRef.current = true;
+      setCancelling(true);
+    } else {
+      onClose();
+    }
+  }
   async function submit() {
     setBusy(true);
-    const BATCH = 400; // the server takes up to 5000 rows per request; smaller batches keep each request quick
+    cancelRef.current = false;
+    setCancelling(false);
+    setPct(0);
+    const BATCH = 400; // the server takes up to 5000 rows per request; smaller batches keep each request quick and cancellable
     let done = 0,
       imported = 0;
     try {
       for (let i = 0; i < rows.length; i += BATCH) {
+        if (cancelRef.current) break; // stop between batches when the user cancels
         const chunk = rows
           .slice(i, i + BATCH)
           .map(({ propertyCount: _c, ...r }) => r);
         setProgress(
-          `Importing ${Math.min(i + BATCH, rows.length).toLocaleString()} of ${rows.length.toLocaleString()}…`,
+          `${Math.min(i + BATCH, rows.length).toLocaleString()} of ${rows.length.toLocaleString()}`,
         );
-        imported += await importLeads(chunk);
+        imported += await importLeads(chunk, datasetName);
         done = i + chunk.length;
+        setPct(Math.round((done / rows.length) * 100));
       }
       toast.success(
-        `Imported ${imported.toLocaleString()} lead${imported === 1 ? "" : "s"}`,
+        cancelRef.current
+          ? `Import cancelled — ${imported.toLocaleString()} lead${imported === 1 ? "" : "s"} imported`
+          : `Imported ${imported.toLocaleString()} lead${imported === 1 ? "" : "s"}`,
       );
       reset();
       onClose();
@@ -1165,14 +1736,56 @@ function ImportModal({ open, onClose, profiles = [] }) {
     } finally {
       qc.invalidateQueries({ queryKey: ["leads"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["data-sources"] });
       setBusy(false);
+      setCancelling(false);
+      setMinimized(false);
+      cancelRef.current = false;
     }
   }
   const skipped = parsed ? parsed.all.length - parsed.withContact.length : 0;
+
+  // Minimized: a small floating card so the import keeps running in the
+  // background while you use the rest of the panel.
+  if (open && minimized)
+    return (
+      <div className="fixed bottom-4 right-4 z-[60] w-72 rounded-2xl border border-mist-2 bg-white p-3.5 shadow-xl">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[13px] font-bold text-ink">
+            Importing leads
+          </span>
+          <button
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-50 hover:text-ink"
+            onClick={() => setMinimized(false)}
+            title="Expand"
+          >
+            <Maximize2 size={15} />
+          </button>
+        </div>
+        <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-500">
+          <span>{cancelling ? "Cancelling…" : progress}</span>
+          <span className="num">{pct}%</span>
+        </div>
+        <div className="h-2 w-full overflow-hidden rounded-full bg-mist-2">
+          <div
+            className="h-full rounded-full bg-teal-600 transition-all duration-300"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+        <button
+          className="mt-2.5 text-[12px] font-semibold text-rose-600 hover:text-rose-700 disabled:opacity-50"
+          onClick={requestCancel}
+          disabled={cancelling}
+        >
+          Cancel import
+        </button>
+      </div>
+    );
+
   return (
     <Modal
       open={open}
-      onClose={busy ? () => {} : onClose}
+      onClose={requestCancel}
       title="Import leads from Excel or CSV"
       wide
     >
@@ -1258,22 +1871,49 @@ function ImportModal({ open, onClose, profiles = [] }) {
               </tbody>
             </table>
           </div>
-          <div className="mt-4 flex items-center justify-end gap-2">
-            {progress && (
-              <span className="mr-auto text-sm text-slate-600">{progress}</span>
+          <div className="mt-4">
+            {busy && (
+              <div className="mb-3">
+                <div className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-600">
+                  <span>
+                    {cancelling ? "Cancelling…" : `Importing ${progress}…`}
+                  </span>
+                  <span className="num">{pct}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-mist-2">
+                  <div
+                    className="h-full rounded-full bg-teal-600 transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
             )}
-            <button className="btn-secondary" onClick={reset} disabled={busy}>
-              Clear
-            </button>
-            <button
-              className="btn-primary"
-              onClick={submit}
-              disabled={busy || !rows.length}
-            >
-              {busy
-                ? "Importing…"
-                : `Import ${rows.length.toLocaleString()} leads`}
-            </button>
+            <div className="flex items-center justify-end gap-2">
+              {busy && (
+                <button
+                  className="btn-secondary mr-auto"
+                  onClick={() => setMinimized(true)}
+                >
+                  <Minus size={15} /> Minimize
+                </button>
+              )}
+              <button
+                className="btn-secondary"
+                onClick={busy ? requestCancel : reset}
+                disabled={cancelling}
+              >
+                {busy ? "Cancel" : "Clear"}
+              </button>
+              <button
+                className="btn-primary"
+                onClick={submit}
+                disabled={busy || !rows.length}
+              >
+                {busy
+                  ? "Importing…"
+                  : `Import ${rows.length.toLocaleString()} leads`}
+              </button>
+            </div>
           </div>
         </div>
       )}
