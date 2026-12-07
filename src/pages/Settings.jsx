@@ -379,6 +379,7 @@ import { useAuth } from "@/lib/auth";
 import { label } from "@/lib/types";
 import {
   Avatar,
+  WorkspaceAvatar,
   Field,
   PageHeader,
   PasswordInput,
@@ -423,6 +424,7 @@ function IconInput({ icon: Icon, className, ...props }) {
 export default function Settings() {
   const [params, setParams] = useSearchParams();
   const { profile, signOut } = useAuth();
+  
   const tab = TABS.some((t) => t.key === params.get("tab"))
     ? params.get("tab")
     : "profile";
@@ -441,9 +443,7 @@ export default function Settings() {
               <div className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-teal-400/15" />
               <div className="pointer-events-none absolute -bottom-16 right-10 h-28 w-28 rounded-full bg-teal-400/10" />
               <div className="relative flex items-center gap-3.5">
-                <div className="rounded-full ring-4 ring-white/15">
-                  <Avatar name={profile?.full_name} size={60} />
-                </div>
+                <WorkspaceAvatar profile={profile} size={60} />
                 <div className="min-w-0">
                   <p className="truncate text-[17px] font-bold">
                     {profile?.full_name}

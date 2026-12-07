@@ -312,6 +312,43 @@ export function Avatar({ name, size = 32 }) {
     </div>
   );
 }
+
+/**
+ * WorkspaceAvatar - Shows workspace logo if available, falls back to user avatar
+ * @param {Object} profile - User profile with workspace data
+ * @param {number} size - Size in pixels
+ * @param {string} className - Additional CSS classes
+ */
+export function WorkspaceAvatar({ profile, size = 32, className = "" }) {
+  const workspaceLogo = profile?.workspace?.logo;
+  const userName = profile?.full_name;
+
+  if (workspaceLogo) {
+    return (
+      <div 
+        className={`flex shrink-0 items-center justify-center rounded-full overflow-hidden bg-white ring-2 ring-white/20 ${className}`}
+        style={{ width: size, height: size }}
+      >
+        <img 
+          src={workspaceLogo} 
+          alt="Company logo" 
+          className="w-full h-full object-contain p-0.5"
+          onError={(e) => {
+            // Fallback to avatar if image fails to load
+            e.target.style.display = 'none';
+            const fallback = e.target.nextElementSibling;
+            if (fallback) fallback.style.display = 'flex';
+          }}
+        />
+        <div style={{ display: 'none' }}>
+          <Avatar name={userName} size={size} />
+        </div>
+      </div>
+    );
+  }
+
+  return <Avatar name={userName} size={size} />;
+}
 export const money = (n, currency = "CAD") =>
   new Intl.NumberFormat("en-CA", {
     style: "currency",

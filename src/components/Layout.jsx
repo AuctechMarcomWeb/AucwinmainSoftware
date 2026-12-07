@@ -24,7 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { getModuleCounts } from "@/lib/api";
 import { EXTRA_NAV, MODULES } from "@/lib/modules";
-import { Avatar } from "./ui";
+import { Avatar, WorkspaceAvatar } from "./ui";
 import { label } from "@/lib/types";
 
 /**
@@ -205,7 +205,7 @@ function UserMenu() {
         aria-expanded={open}
         aria-label="Account menu"
       >
-        <Avatar name={profile?.full_name} size={34} />
+        <WorkspaceAvatar profile={profile} size={34} />
 
         <span className="hidden text-left sm:block">
           <span className="block max-w-[160px] truncate text-[13.5px] font-bold leading-tight text-white">
@@ -525,16 +525,16 @@ export default function Layout() {
       </nav>
 
       <div className="m-3 mt-1 flex items-center gap-3 rounded-2xl bg-white/[.08] p-2.5 ring-1 ring-white/10">
-        <Avatar name={profile?.full_name} size={36} />
+        <WorkspaceAvatar profile={profile} size={36} />
 
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-bold text-white">
-            {profile?.full_name}
+            {profile?.workspace?.name || profile?.full_name}
           </div>
 
           <div className="truncate text-[12px] font-medium text-[#B8C7DA]">
-            {profile ? label(profile.role) : ""}
-            {profile?.department?.name ? ` · ${profile.department.name}` : ""}
+            {profile?.workspace?.subdomain ? `@${profile.workspace.subdomain}` : ""}
+            {profile?.workspace?.software ? ` · ${profile.workspace.software}` : ""}
           </div>
         </div>
 
