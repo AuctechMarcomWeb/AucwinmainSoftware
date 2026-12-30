@@ -12,8 +12,10 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
+  Mail,
   MapPin,
   Pencil,
+  Phone,
   Plus,
   Search,
   Trash2,
@@ -404,12 +406,18 @@ function ItemCard({ f, mod, now, attendeeNames, onDone, onEdit, onDelete }) {
   return (
     <article
       className={clsx(
-        "group card relative flex flex-col gap-4 overflow-hidden p-4 transition-all hover:shadow-lift sm:flex-row sm:items-center",
+        "group card relative flex flex-col gap-4 overflow-hidden p-4 transition-all hover:shadow-lift sm:flex-row sm:items-center cursor-pointer",
         !pending && "opacity-80",
       )}
     >
+      {/* Clickable overlay — entire card navigates to detail page */}
+      <Link
+        to={`/meetings/${f._id || f.id}`}
+        className="absolute inset-0 z-0"
+        aria-label={`View ${f.title}`}
+      />
       <span
-        className="absolute inset-y-0 left-0 w-1"
+        className="absolute inset-y-0 left-0 w-1 z-[1]"
         style={{ background: tone.bar }}
       />
       {/* date / time block */}
@@ -472,14 +480,26 @@ function ItemCard({ f, mod, now, attendeeNames, onDone, onEdit, onDelete }) {
         </p>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-slate-500">
           {(f.lead || f.client) && (
-            <Link
-              to={f.lead ? `/leads/${f.lead.id}` : `/clients/${f.client.id}`}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition hover:brightness-95"
-              style={{ background: mod.bg, color: mod.color }}
-            >
-              {f.lead ? <UserRound size={12} /> : <Briefcase size={12} />}
-              {f.lead?.name ?? f.client?.name}
-            </Link>
+            <>
+              <Link
+                to={f.lead ? `/leads/${f.lead.id}` : `/clients/${f.client.id}`}
+                className="relative z-10 inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition hover:brightness-95"
+                style={{ background: mod.bg, color: mod.color }}
+              >
+                {f.lead ? <UserRound size={12} /> : <Briefcase size={12} />}
+                {f.lead?.name ?? f.client?.name}
+              </Link>
+              {f.lead?.email && (
+                <span className="inline-flex items-center gap-1 text-slate-400">
+                  <Mail size={12} /> {f.lead.email}
+                </span>
+              )}
+              {f.lead?.phone && (
+                <span className="inline-flex items-center gap-1 text-slate-400">
+                  <Phone size={12} /> {f.lead.phone}
+                </span>
+              )}
+            </>
           )}
           {f.location && (
             <span className="inline-flex items-center gap-1">
@@ -488,10 +508,14 @@ function ItemCard({ f, mod, now, attendeeNames, onDone, onEdit, onDelete }) {
           )}
           {f.meeting_link && (
             <a
-              href={f.meeting_link.startsWith('http') ? f.meeting_link : `https://${f.meeting_link}`}
+              href={
+                f.meeting_link.startsWith("http")
+                  ? f.meeting_link
+                  : `https://${f.meeting_link}`
+              }
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-md bg-[#E0F2FE] px-2 py-0.5 font-semibold text-[#0284C7] hover:bg-[#BAE6FD]"
+              className="relative z-10 inline-flex items-center gap-1 rounded-md bg-[#E0F2FE] px-2 py-0.5 font-semibold text-[#0284C7] hover:bg-[#BAE6FD]"
             >
               <Video size={13} /> Join call
             </a>
@@ -534,8 +558,8 @@ function ItemCard({ f, mod, now, attendeeNames, onDone, onEdit, onDelete }) {
         )}
       </div>
 
-      {/* actions */}
-      <div className="flex shrink-0 items-center gap-1.5 sm:pl-2">
+      {/* actions — z-10 so they sit above the card link overlay */}
+      <div className="relative z-10 flex shrink-0 items-center gap-1.5 sm:pl-2">
         {pending && (
           <button
             className="btn border border-moss-600/25 bg-moss-50 px-3 py-2 text-moss-700 hover:bg-moss-600 hover:text-white"

@@ -83,17 +83,30 @@ export default function LeadDetail() {
   const [edit, setEdit] = useState(false);
   const [del, setDel] = useState(false);
   const [convert, setConvert] = useState(false);
-  
+
   // Convert stages to STEPS format
-  const STEPS = stages.map(s => ({ key: s.key, name: s.label }));
+  const STEPS = stages.map((s) => ({ key: s.key, name: s.label }));
 
   const status = useMutation({
     mutationFn: (s) => updateLead(id, { status: s }),
-    onSuccess: (_d, s) => {
+    onSuccess: (resp, s) => {
       qc.invalidateQueries({ queryKey: ["leads"] });
       qc.invalidateQueries({ queryKey: ["activities"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success(`Stage changed to ${labelOf(s)}`);
+      // Show CoreCase Book invoice notification
+      const d = resp?.data || resp;
+      if (d?.aucbill_already_sent) {
+        toast("Invoice already sent for this contract", {
+          icon: "ℹ️",
+          duration: 4000,
+        });
+      } else if (d?.aucbill_invoice_sent) {
+        toast.success(
+          "Invoice is being generated and sent to client via CoreCase Book",
+          { icon: "🧾", duration: 5000 },
+        );
+      }
     },
     onError: (e) => toast.error(errMsg(e)),
   });

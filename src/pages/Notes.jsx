@@ -337,7 +337,7 @@
 //     </div>
 //   );
 // }
-import { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -346,6 +346,8 @@ import {
   Briefcase,
   Check,
   Loader2,
+  Mic,
+  MicOff,
   Pin,
   Plus,
   Search,
@@ -406,7 +408,7 @@ export default function NotesPage() {
   });
   const [editing, setEditing] = useState(null);
   const [confirmDel, setConfirmDel] = useState(null);
-  
+
   const pin = useMutation({
     mutationFn: (n) => updateNote(n.id, { pinned: !n.pinned }),
     onSuccess: (_d, n) => {
@@ -755,7 +757,80 @@ export function NoteEditor({ note, leadId, clientId, onDone, onDelete }) {
     client_id: note?.client_id ?? clientId ?? "",
   });
   const [professionalizing, setProfessionalizing] = useState(false);
-  
+
+  // ── Voice-to-text (Web Speech API) ──
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState("");
+  const recognitionRef = useRef(null);
+
+  const speechSupported =
+    typeof window !== "undefined" &&
+    !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  const toggleVoice = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      toast.error("Speech recognition is not supported in this browser");
+      return;
+    }
+    const recognition = new SR();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+
+    recognition.onstart = () => setListening(true);
+
+    recognition.onresult = (e) => {
+      let finalText = "";
+      let interimText = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const transcript = e.results[i][0].transcript;
+        if (e.results[i].isFinal) {
+          finalText += transcript;
+        } else {
+          interimText += transcript;
+        }
+      }
+      if (finalText) {
+        setF((prev) => ({
+          ...prev,
+          body:
+            prev.body +
+            (prev.body && !prev.body.endsWith(" ") ? " " : "") +
+            finalText.trim(),
+        }));
+        setInterim("");
+      } else {
+        setInterim(interimText);
+      }
+    };
+
+    recognition.onerror = (e) => {
+      if (e.error !== "aborted") {
+        toast.error("Voice error: " + e.error);
+      }
+      setListening(false);
+      setInterim("");
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+      setInterim("");
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  };
+
+  // cleanup on unmount
+  useEffect(() => {
+    return () => recognitionRef.current?.stop();
+  }, []);
+
   const leads = useQuery({
     queryKey: ["leads", "picker"],
     queryFn: () => getLeads({ pageSize: 200 }),
@@ -815,14 +890,45 @@ export function NoteEditor({ note, leadId, clientId, onDone, onDelete }) {
             className="w-full bg-transparent text-xl font-bold text-ink placeholder:text-slate-400 focus:outline-none"
             autoFocus
           />
-          <textarea
-            value={f.body}
-            onChange={(e) => setF({ ...f, body: e.target.value })}
-            placeholder="Write your note…"
-            rows={8}
-            className="mt-2 w-full resize-y bg-transparent text-[15px] leading-relaxed text-slate-800 placeholder:text-slate-400 focus:outline-none"
-          />
-          
+          <div className="relative mt-2">
+            <textarea
+              value={
+                f.body +
+                (interim
+                  ? (f.body && !f.body.endsWith(" ") ? " " : "") + interim
+                  : "")
+              }
+              onChange={(e) => {
+                // Only allow edits when not showing interim text, or strip interim portion
+                if (interim) return;
+                setF({ ...f, body: e.target.value });
+              }}
+              placeholder="Write your note or tap the mic to speak…"
+              rows={8}
+              className="w-full resize-y bg-transparent text-[15px] leading-relaxed text-slate-800 placeholder:text-slate-400 focus:outline-none pr-12"
+            />
+            {interim && (
+              <span className="pointer-events-none absolute bottom-3 left-0 text-[12px] italic text-slate-400">
+                Listening…
+              </span>
+            )}
+            {speechSupported && (
+              <button
+                type="button"
+                onClick={toggleVoice}
+                title={listening ? "Stop listening" : "Voice to text"}
+                className={clsx(
+                  "absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full transition-all",
+                  listening
+                    ? "animate-pulse bg-red-500 text-white shadow-lg shadow-red-200"
+                    : "bg-white/80 text-slate-500 hover:bg-white hover:text-purple-600 shadow-sm",
+                )}
+              >
+                {listening ? <MicOff size={18} /> : <Mic size={18} />}
+              </button>
+            )}
+          </div>
+
           {/* AI Professionalize Button */}
           {f.body.trim() && (
             <div className="mt-3 flex justify-end">
@@ -833,39 +939,40 @@ export function NoteEditor({ note, leadId, clientId, onDone, onDelete }) {
                   setProfessionalizing(true);
                   try {
                     // Use the app's http wrapper which includes auth headers automatically
-                    const { request } = await import('@/lib/http');
-                    
+                    const { request } = await import("@/lib/http");
+
                     // Professionalize title and body separately for better results
                     const promises = [];
-                    
+
                     // Professionalize body
                     promises.push(
-                      request('POST', '/api/ai/professionalize', {
-                        body: { text: f.body }
-                      })
+                      request("POST", "/api/ai/professionalize", {
+                        body: { text: f.body },
+                      }),
                     );
-                    
+
                     // Professionalize title if it exists
                     if (f.title.trim()) {
                       promises.push(
-                        request('POST', '/api/ai/professionalize', {
-                          body: { text: f.title }
-                        })
+                        request("POST", "/api/ai/professionalize", {
+                          body: { text: f.title },
+                        }),
                       );
                     }
-                    
+
                     const results = await Promise.all(promises);
-                    
+
                     const newBody = results[0]?.professional_text || f.body;
-                    const newTitle = f.title.trim() && results[1]?.professional_text 
-                      ? results[1].professional_text 
-                      : f.title;
-                    
+                    const newTitle =
+                      f.title.trim() && results[1]?.professional_text
+                        ? results[1].professional_text
+                        : f.title;
+
                     setF({ ...f, title: newTitle, body: newBody });
-                    toast.success('Note professionalized!');
+                    toast.success("Note professionalized!");
                   } catch (error) {
-                    console.error('Professionalize error:', error);
-                    toast.error('Failed to professionalize. Please try again.');
+                    console.error("Professionalize error:", error);
+                    toast.error("Failed to professionalize. Please try again.");
                   } finally {
                     setProfessionalizing(false);
                   }

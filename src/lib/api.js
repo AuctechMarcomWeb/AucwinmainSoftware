@@ -97,6 +97,8 @@ export const bulkDeleteClients = (input) =>
 /** f: { scope: upcoming|overdue|today|done|all, lead_id, client_id, type } */
 export const getFollowUps = (f = {}) => http.get("/api/follow-ups", f);
 
+export const getFollowUp = (id) => http.get(`/api/follow-ups/${id}`);
+
 export const createFollowUp = (input) => http.post("/api/follow-ups", input);
 
 export const updateFollowUp = (id, patch) => {
@@ -304,8 +306,7 @@ export const getMyCalls = (params = {}) =>
 export const getContractsForLead = (lead_id) =>
   http.get("/api/contracts/lead/" + lead_id + "/status");
 
-export const getAllContracts = (params) =>
-  http.get("/api/contracts", params);
+export const getAllContracts = (params) => http.get("/api/contracts", params);
 
 export const sendContractToLead = (input) =>
   http.post("/api/contracts/send", input);

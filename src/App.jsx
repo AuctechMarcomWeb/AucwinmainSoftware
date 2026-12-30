@@ -39,17 +39,18 @@ import Companies from "@/pages/Companies";
 import HelpSupport from "@/pages/HelpSupport";
 import ContractSign from "@/pages/ContractSign";
 import Contracts from "@/pages/Contracts";
+import MeetingDetail from "@/pages/MeetingDetail";
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { 
+    queries: {
       staleTime: 10 * 60 * 1000, // 10 minutes - data stays fresh longer
       gcTime: 15 * 60 * 1000, // Keep unused data in cache for 15 minutes (formerly cacheTime)
-      retry: 1, 
+      retry: 1,
       refetchOnWindowFocus: false, // Don't refetch when switching tabs
       refetchOnMount: false, // Don't refetch on component mount if data exists
       refetchOnReconnect: false, // Don't refetch on network reconnect
-      networkMode: 'always', // Don't pause queries based on network status
+      networkMode: "always", // Don't pause queries based on network status
     },
   },
 });
@@ -92,13 +93,17 @@ export default function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/auto-login" element={<AutoLogin />} />
-            <Route path="/contract/sign/:workspace/:token" element={<ContractSign />} />
+            <Route
+              path="/contract/sign/:workspace/:token"
+              element={<ContractSign />}
+            />
             <Route element={<RequireAuth />}>
               <Route element={<Layout />}>
                 <Route index element={<HomePage />} />
                 <Route path="overview" element={<Dashboard />} />
                 <Route path="reminders" element={<Reminders />} />
                 <Route path="meetings" element={<Meetings />} />
+                <Route path="meetings/:id" element={<MeetingDetail />} />
                 <Route path="todo" element={<TodoPage />} />
                 <Route path="notes" element={<NotesPage />} />
                 <Route path="chat" element={<ChatPage />} />

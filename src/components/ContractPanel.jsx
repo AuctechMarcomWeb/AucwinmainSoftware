@@ -34,6 +34,7 @@ import {
   fmtDateTime,
   fmtRelative,
 } from "@/components/ui";
+import { CoreCaseSyncBadge } from "./CoreCaseSyncBadge";
 
 const TEMPLATES = [
   { value: "initial_consultation", label: "Initial Consultation Agreement" },
@@ -134,9 +135,38 @@ export function ContractPanel({ lead_id, lead }) {
   const contracts = data.contracts || [];
   const hasSigned = data.has_signed_contract || false;
   const coreCaseSynced = data.corecase_synced || false;
+  
+  // Check if any contract has been synced
+  const hasAnySyncedContract = contracts.some(c => c.corecase_synced);
 
   return (
     <div className="card">
+      {/* Warning banner if no contracts sent yet */}
+      {contracts.length === 0 && (
+        <div className="flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-5 py-3 text-amber-900">
+          <AlertTriangle size={18} className="shrink-0 text-amber-600" />
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-semibold">Action required</p>
+            <p className="text-xs text-amber-700">
+              No contract has been sent yet. Send a contract to proceed with this sale.
+            </p>
+          </div>
+        </div>
+      )}
+      
+      {/* Warning banner if contract signed but not synced to CoreCase */}
+      {hasSigned && !coreCaseSynced && !hasAnySyncedContract && (
+        <div className="flex items-start gap-3 border-b border-blue-200 bg-blue-50 px-5 py-3 text-blue-900">
+          <ArrowRightCircle size={18} className="shrink-0 text-blue-600" />
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-semibold">Ready to sync</p>
+            <p className="text-xs text-blue-700">
+              Contract is signed! Click "Move to CoreCase" below to sync this lead to CoreCase Book.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between border-b border-mist-2 px-5 py-4">
         <div className="flex items-center gap-2">
@@ -169,30 +199,33 @@ export function ContractPanel({ lead_id, lead }) {
           contracts.map((c) => (
             <div
               key={c._id}
-              className="flex items-center justify-between px-5 py-3"
+              className="flex flex-col gap-2 px-5 py-3"
             >
-              <div className="min-w-0">
-                <p className="text-[13.5px] font-semibold text-ink">
-                  {c.template === "initial_consultation"
-                    ? "Initial Consultation Agreement"
-                    : "Service Agreement"}
-                </p>
-                <p className="text-[12px] text-slate-500">
-                  {c.sent_at ? `Sent ${fmtRelative(c.sent_at)}` : "Draft"}
-                  {c.signed_at && ` · Signed ${fmtRelative(c.signed_at)}`}
-                </p>
+              <div className="flex items-center justify-between">
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-semibold text-ink">
+                    {c.template === "initial_consultation"
+                      ? "Initial Consultation Agreement"
+                      : "Service Agreement"}
+                  </p>
+                  <p className="text-[12px] text-slate-500">
+                    {c.sent_at ? `Sent ${fmtRelative(c.sent_at)}` : "Draft"}
+                    {c.signed_at && ` · Signed ${fmtRelative(c.signed_at)}`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={c.status} />
+                  {(c.status === "sent" || c.status === "viewed") && (
+                    <button
+                      className="text-[12px] font-medium text-red-500 hover:text-red-700"
+                      onClick={() => setCancelId(c._id)}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <StatusBadge status={c.status} />
-                {(c.status === "sent" || c.status === "viewed") && (
-                  <button
-                    className="text-[12px] font-medium text-red-500 hover:text-red-700"
-                    onClick={() => setCancelId(c._id)}
-                  >
-                    Cancel
-                  </button>
-                )}
-              </div>
+              <CoreCaseSyncBadge contract={c} />
             </div>
           ))
         )}

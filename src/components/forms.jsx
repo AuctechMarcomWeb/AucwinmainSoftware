@@ -1,11 +1,25 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import { Loader2 } from "lucide-react";
+import {
+  Loader2,
+  User,
+  Mail,
+  Phone,
+  UserCheck,
+  X,
+  Search,
+  Building2,
+  DollarSign,
+  Tag,
+  FileText,
+} from "lucide-react";
 import {
   createFollowUp,
   createLead,
   createTask,
+  getContractsForLead,
+  getLeads,
   getMasters,
   getProfiles,
   updateFollowUp,
@@ -65,13 +79,13 @@ export function AssigneeSelect({ value, onChange, allowEmpty }) {
 export function LeadForm({ lead, onDone }) {
   const qc = useQueryClient();
   const { stages } = useStages(); // Get dynamic stages from API
-  
+
   // Fetch lead sources from Masters API
   const sourcesQuery = useQuery({
     queryKey: ["masters", "lead_source"],
     queryFn: () => getMasters("lead_source"),
   });
-  
+
   const [f, setF] = useState({
     name: lead?.name ?? "",
     phone: lead?.phone ?? "",
@@ -85,16 +99,16 @@ export function LeadForm({ lead, onDone }) {
     assigned_to: lead?.assigned_to ?? null,
   });
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
-  
+
   // Convert stages to options format for Select component
-  const stageOptions = stages.map(s => ({ value: s.key, label: s.label }));
-  
+  const stageOptions = stages.map((s) => ({ value: s.key, label: s.label }));
+
   // Convert sources to options format for Select component
-  const sourceOptions = (sourcesQuery.data || []).map(s => ({
+  const sourceOptions = (sourcesQuery.data || []).map((s) => ({
     value: s.key,
     label: s.label,
   }));
-  
+
   const m = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -215,19 +229,19 @@ export function FollowUpForm({
 }) {
   const qc = useQueryClient();
   const { isAdmin, profile } = useAuth();
-  
+
   // Fetch followup types from Masters API
   const followupTypesQuery = useQuery({
     queryKey: ["masters", "followup_type"],
     queryFn: () => getMasters("followup_type"),
   });
-  
+
   const profiles = useQuery({
     queryKey: ["profiles"],
     queryFn: getProfiles,
     enabled: isAdmin,
   });
-  
+
   const [f, setF] = useState({
     title: followUp?.title ?? "",
     type: followUp?.type ?? fixedType ?? "call",
@@ -238,23 +252,71 @@ export function FollowUpForm({
     notes: followUp?.notes ?? "",
     assigned_to: followUp?.assigned_to ?? null,
     attendees: followUp?.attendees ?? [],
+    lead_id: followUp?.lead_id ?? leadId ?? null,
   });
-  
+
   const [generatingMeet, setGeneratingMeet] = useState(false);
-  
+  const [leadSearch, setLeadSearch] = useState("");
+  const [showLeadDropdown, setShowLeadDropdown] = useState(false);
+
+  // Fetch all leads for the lead selector (only for meetings)
+  const leadsQuery = useQuery({
+    queryKey: ["leads", "all-for-meeting"],
+    queryFn: () => getLeads({ pageSize: 500 }),
+    enabled: f.type === "meeting" && !leadId,
+  });
+
+  const allLeads =
+    leadsQuery.data?.rows ?? leadsQuery.data?.leads ?? leadsQuery.data ?? [];
+  const filteredLeads = useMemo(() => {
+    if (!leadSearch.trim()) return allLeads.slice(0, 10);
+    const q = leadSearch.toLowerCase();
+    return allLeads
+      .filter(
+        (l) =>
+          (l.name || "").toLowerCase().includes(q) ||
+          (l.email || "").toLowerCase().includes(q) ||
+          (l.phone || "").toLowerCase().includes(q),
+      )
+      .slice(0, 10);
+  }, [allLeads, leadSearch]);
+
+  const selectedLead = useMemo(() => {
+    if (!f.lead_id) return null;
+    return (
+      allLeads.find((l) => (l._id || l.id) === f.lead_id) ||
+      followUp?.lead ||
+      null
+    );
+  }, [f.lead_id, allLeads, followUp]);
+
   // Check if this is Stanstead Immigration workspace
   const isStansteadImmigration =
     profile?.workspace?.software === "Stanstead Immigration" ||
     profile?.workspace?.subdomain === "stanstead" ||
     profile?.workspace?.name?.toLowerCase().includes("stanstead");
-  
+
+  const isMeeting = f.type === "meeting";
+
+  // Get stage info
+  const { byKey: stagesByKey } = useStages();
+
+  // Fetch contracts for the selected lead (stanstead only)
+  const contractsQuery = useQuery({
+    queryKey: ["contracts", "lead", f.lead_id],
+    queryFn: () =>
+      getContractsForLead(f.lead_id).catch(() => ({ contracts: [] })),
+    enabled: !!f.lead_id && isMeeting && isStansteadImmigration,
+    retry: false,
+  });
+  const leadContracts = contractsQuery.data?.contracts ?? [];
+
   // Convert followup types to options format
-  const followupTypeOptions = (followupTypesQuery.data || []).map(ft => ({
+  const followupTypeOptions = (followupTypesQuery.data || []).map((ft) => ({
     value: ft.key,
     label: ft.label,
   }));
-  
-  const isMeeting = f.type === "meeting";
+
   const m = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -268,10 +330,14 @@ export function FollowUpForm({
         notes: f.notes || null,
         assigned_to: f.assigned_to,
       };
-      if (followUp) return updateFollowUp(followUp.id, payload);
+      if (followUp)
+        return updateFollowUp(followUp.id, {
+          ...payload,
+          lead_id: f.lead_id || null,
+        });
       return createFollowUp({
         ...payload,
-        lead_id: leadId ?? null,
+        lead_id: f.lead_id || leadId || null,
         client_id: clientId ?? null,
       });
     },
@@ -321,6 +387,225 @@ export function FollowUpForm({
           }
         />
       </Field>
+      {/* Lead selector — only for meetings created from the Meetings page (not from lead detail) */}
+      {isMeeting && !leadId && isStansteadImmigration && (
+        <Field label="Related Lead" className="sm:col-span-2">
+          {selectedLead ? (
+            <div className="rounded-xl border border-orange-200 bg-gradient-to-r from-orange-50 to-amber-50 p-4">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-orange-600">
+                  Lead Details
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setF({ ...f, lead_id: null });
+                    setLeadSearch("");
+                  }}
+                  className="rounded-full p-1 text-slate-400 hover:bg-white hover:text-red-500 transition"
+                  title="Remove lead"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              {/* Contact info */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
+                <div className="flex items-center gap-2 text-sm">
+                  <User size={14} className="text-orange-500 shrink-0" />
+                  <span className="font-semibold text-slate-800">
+                    {selectedLead.name || "—"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-sm">
+                  <Mail size={14} className="text-orange-500 shrink-0" />
+                  <span className="text-slate-600">
+                    {selectedLead.email || "—"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-sm">
+                  <Phone size={14} className="text-orange-500 shrink-0" />
+                  <span className="text-slate-600">
+                    {selectedLead.phone || "—"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-sm">
+                  <UserCheck size={14} className="text-orange-500 shrink-0" />
+                  <span className="text-slate-600">
+                    {selectedLead.assignee?.full_name ||
+                      selectedLead.assigned_to_name ||
+                      "Unassigned"}
+                  </span>
+                </div>
+                {selectedLead.company && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <Building2 size={14} className="text-orange-500 shrink-0" />
+                    <span className="text-slate-600">
+                      {selectedLead.company}
+                    </span>
+                  </div>
+                )}
+                {selectedLead.source && selectedLead.source !== "other" && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <Tag size={14} className="text-orange-500 shrink-0" />
+                    <span className="text-slate-600 capitalize">
+                      {selectedLead.source.replace(/_/g, " ")}
+                    </span>
+                  </div>
+                )}
+              </div>
+              {/* Stage & value badges */}
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                {selectedLead.status && (
+                  <span
+                    className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold"
+                    style={{
+                      background: stagesByKey[selectedLead.status]?.color
+                        ? `${stagesByKey[selectedLead.status].color}20`
+                        : "#f1f5f9",
+                      color:
+                        stagesByKey[selectedLead.status]?.color || "#64748b",
+                    }}
+                  >
+                    Stage:{" "}
+                    {stagesByKey[selectedLead.status]?.label ||
+                      selectedLead.status.replace(/_/g, " ")}
+                  </span>
+                )}
+                {selectedLead.estimated_value > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                    <DollarSign size={12} /> Estimated:{" "}
+                    {Number(selectedLead.estimated_value).toLocaleString()}
+                  </span>
+                )}
+              </div>
+              {/* Contract details */}
+              {leadContracts.length > 0 && (
+                <div className="border-t border-orange-200/60 pt-3">
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-orange-600 mb-2 block">
+                    Contracts
+                  </span>
+                  <div className="space-y-2">
+                    {leadContracts.map((c, i) => (
+                      <div
+                        key={c._id || c.id || i}
+                        className="rounded-lg bg-white/70 border border-orange-100 p-2.5 text-sm"
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                            <FileText size={13} className="text-orange-500" />
+                            {c.contract_type?.replace(/_/g, " ") || "Contract"}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                              c.status === "signed"
+                                ? "bg-emerald-100 text-emerald-700"
+                                : c.status === "sent"
+                                  ? "bg-blue-100 text-blue-700"
+                                  : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {c.status || "draft"}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                          {c.fee_amount && (
+                            <span>
+                              Fee:{" "}
+                              <b className="text-slate-800">{c.fee_amount}</b>
+                            </span>
+                          )}
+                          {c.professional_fees && (
+                            <span>
+                              Professional:{" "}
+                              <b className="text-slate-800">
+                                {c.professional_fees}
+                              </b>
+                            </span>
+                          )}
+                          {c.government_fees && (
+                            <span>
+                              Government:{" "}
+                              <b className="text-slate-800">
+                                {c.government_fees}
+                              </b>
+                            </span>
+                          )}
+                          {c.signed_at && (
+                            <span>
+                              Signed:{" "}
+                              {new Date(c.signed_at).toLocaleDateString()}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="relative">
+              <div className="relative">
+                <Search
+                  size={16}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="text"
+                  value={leadSearch}
+                  onChange={(e) => {
+                    setLeadSearch(e.target.value);
+                    setShowLeadDropdown(true);
+                  }}
+                  onFocus={() => setShowLeadDropdown(true)}
+                  onBlur={() =>
+                    setTimeout(() => setShowLeadDropdown(false), 200)
+                  }
+                  placeholder="Search lead by name, email or phone..."
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm outline-none transition focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                />
+              </div>
+              {showLeadDropdown && filteredLeads.length > 0 && (
+                <div className="absolute z-50 mt-1 w-full max-h-56 overflow-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                  {filteredLeads.map((lead) => (
+                    <button
+                      type="button"
+                      key={lead._id || lead.id}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setF({ ...f, lead_id: lead._id || lead.id });
+                        setLeadSearch("");
+                        setShowLeadDropdown(false);
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-orange-50 transition border-b border-slate-100 last:border-0"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-semibold text-slate-800">
+                          {lead.name}
+                        </span>
+                        {(lead.stage_label || lead.stage) && (
+                          <span className="text-[11px] rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">
+                            {lead.stage_label || lead.stage}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 mt-0.5 text-xs text-slate-500">
+                        {lead.email && <span>{lead.email}</span>}
+                        {lead.phone && <span>{lead.phone}</span>}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {showLeadDropdown && leadSearch && filteredLeads.length === 0 && (
+                <div className="absolute z-50 mt-1 w-full rounded-xl border border-slate-200 bg-white p-4 text-center text-sm text-slate-400 shadow-lg">
+                  No leads found
+                </div>
+              )}
+            </div>
+          )}
+        </Field>
+      )}
       {!fixedType && (
         <Field label="Type">
           <Select
@@ -370,44 +655,57 @@ export function FollowUpForm({
                 disabled={generatingMeet || !f.title || !f.due_at}
                 onClick={async () => {
                   if (!f.title || !f.due_at) {
-                    toast.error('Please enter meeting title and start time first');
+                    toast.error(
+                      "Please enter meeting title and start time first",
+                    );
                     return;
                   }
-                  
+
                   setGeneratingMeet(true);
                   try {
                     // Use the app's http wrapper which includes auth headers automatically
-                    const { request } = await import('@/lib/http');
-                    
+                    const { request } = await import("@/lib/http");
+
                     // Get attendee emails
                     const attendeeEmails = f.attendees
-                      .map(id => people.find(p => p.id === id)?.email)
+                      .map((id) => people.find((p) => p.id === id)?.email)
                       .filter(Boolean);
-                    
-                    const response = await request('POST', '/api/meetings/generate-meet-link', {
-                      body: {
-                        title: f.title,
-                        startTime: fromLocalInput(f.due_at),  // Convert to ISO format
-                        endTime: f.ends_at ? fromLocalInput(f.ends_at) : fromLocalInput(f.due_at),
-                        attendees: attendeeEmails,
-                        description: f.notes || ''
-                      }
-                    });
-                    
+
+                    const response = await request(
+                      "POST",
+                      "/api/meetings/generate-meet-link",
+                      {
+                        body: {
+                          title: f.title,
+                          startTime: fromLocalInput(f.due_at), // Convert to ISO format
+                          endTime: f.ends_at
+                            ? fromLocalInput(f.ends_at)
+                            : fromLocalInput(f.due_at),
+                          attendees: attendeeEmails,
+                          description: f.notes || "",
+                        },
+                      },
+                    );
+
                     // Backend returns: { success: true, data: { meeting_link: "..." } }
                     if (response.success && response.data?.meeting_link) {
                       setF({ ...f, meeting_link: response.data.meeting_link });
-                      toast.success('Google Meet link generated! 🎉');
+                      toast.success("Google Meet link generated! 🎉");
                     } else if (response.meeting_link) {
                       // Fallback: data might be at root level
                       setF({ ...f, meeting_link: response.meeting_link });
-                      toast.success('Google Meet link generated! 🎉');
+                      toast.success("Google Meet link generated! 🎉");
                     } else {
-                      throw new Error(response.message || 'Failed to generate Meet link');
+                      throw new Error(
+                        response.message || "Failed to generate Meet link",
+                      );
                     }
                   } catch (error) {
-                    console.error('Generate Meet link error:', error);
-                    toast.error(error.message || 'Failed to generate Meet link. Please try again.');
+                    console.error("Generate Meet link error:", error);
+                    toast.error(
+                      error.message ||
+                        "Failed to generate Meet link. Please try again.",
+                    );
                   } finally {
                     setGeneratingMeet(false);
                   }
@@ -421,8 +719,12 @@ export function FollowUpForm({
                   </>
                 ) : (
                   <>
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M15 12c0 1.654-1.346 3-3 3s-3-1.346-3-3 1.346-3 3-3 3 1.346 3 3zm9-.449s-4.252 8.449-11.985 8.449c-7.18 0-12.015-8.449-12.015-8.449s4.446-7.551 12.015-7.551c7.694 0 11.985 7.551 11.985 7.551zm-7 .449c0-2.757-2.243-5-5-5s-5 2.243-5 5 2.243 5 5 5 5-2.243 5-5z"/>
+                    <svg
+                      className="h-4 w-4"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                    >
+                      <path d="M15 12c0 1.654-1.346 3-3 3s-3-1.346-3-3 1.346-3 3-3 3 1.346 3 3zm9-.449s-4.252 8.449-11.985 8.449c-7.18 0-12.015-8.449-12.015-8.449s4.446-7.551 12.015-7.551c7.694 0 11.985 7.551 11.985 7.551zm-7 .449c0-2.757-2.243-5-5-5s-5 2.243-5 5 2.243 5 5 5 5-2.243 5-5z" />
                     </svg>
                     🔗 Auto-generate Google Meet
                   </>
@@ -431,10 +733,9 @@ export function FollowUpForm({
             )}
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            {isStansteadImmigration 
+            {isStansteadImmigration
               ? 'Click "Auto-generate Google Meet" to automatically create a Meet link, or enter any video conference link manually'
-              : 'Enter a full URL starting with https:// (e.g., Zoom, Google Meet, Teams)'
-            }
+              : "Enter a full URL starting with https:// (e.g., Zoom, Google Meet, Teams)"}
           </p>
         </Field>
       )}

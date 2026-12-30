@@ -1563,6 +1563,7 @@ import {
   Video,
   Bell,
   AlertTriangle,
+  Receipt,
 } from "lucide-react";
 import clsx from "clsx";
 import {
@@ -1681,6 +1682,7 @@ const ACT_STYLE = {
   payment: ["#16A34A", "#DCFCE7"],
   created: ["#0B857D", "#E6F7F5"],
   converted: ["#16A34A", "#DCFCE7"],
+  aucbill_synced: ["#7C3AED", "#EDE9FE"],
   system: ["#64748B", "#EEF2F6"],
 };
 const PRIO = {
@@ -1700,6 +1702,7 @@ const ACT_ICONS = {
   payment: CreditCard,
   created: Plus,
   converted: Check,
+  aucbill_synced: Receipt,
   system: StickyNote,
 };
 

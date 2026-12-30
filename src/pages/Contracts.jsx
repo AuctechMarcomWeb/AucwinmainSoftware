@@ -17,6 +17,7 @@ import clsx from "clsx";
 import { getAllContracts } from "@/lib/api";
 import { ModuleHeader } from "@/components/Layout";
 import { Spinner, fmtDateTime, fmtRelative } from "@/components/ui";
+import { CoreCaseSyncBadge } from "@/components/CoreCaseSyncBadge";
 
 const STATUS_CONFIG = {
   draft: { icon: FileText, color: "#64748B", bg: "#F1F5F9", label: "Draft" },
@@ -310,7 +311,10 @@ export default function Contracts() {
                       </span>
                     </td>
                     <td className="px-5 py-4">
-                      <StatusBadge status={contract.status} />
+                      <div className="flex flex-col gap-1.5">
+                        <StatusBadge status={contract.status} />
+                        <CoreCaseSyncBadge contract={contract} />
+                      </div>
                     </td>
                     <td className="px-5 py-4 text-sm text-slate-600">
                       {contract.sent_at ? (
