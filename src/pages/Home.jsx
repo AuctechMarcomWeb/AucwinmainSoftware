@@ -443,6 +443,8 @@ import {
   CalendarDays,
   CalendarPlus,
   CheckCircle2,
+  ExternalLink,
+  Globe,
   ListTodo,
   MessageCircle,
   Plus,
@@ -514,9 +516,9 @@ export default function HomePage() {
             </p>
             <h1 className="mt-1.5 flex items-center gap-3 text-[28px] font-extrabold leading-tight tracking-tight sm:text-[32px]">
               {profile?.workspace?.logo && (
-                <img 
-                  src={profile.workspace.logo} 
-                  alt={profile.workspace.name || "Company"} 
+                <img
+                  src={profile.workspace.logo}
+                  alt={profile.workspace.name || "Company"}
                   className="h-10 w-10 rounded-lg object-contain bg-white/10 p-1 sm:h-12 sm:w-12"
                 />
               )}
@@ -616,6 +618,34 @@ export default function HomePage() {
             </div>
           </Link>
         ))}
+        {/* Admin Panel card — Stanstead only (highlighted) */}
+        {(profile?.workspace?.software === "Stanstead Immigration" ||
+          profile?.workspace?.subdomain === "stanstead") && (
+          <a
+            href="https://admin.stansteadimmigration.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group relative overflow-hidden rounded-2xl border-2 border-[#0F2F58] bg-gradient-to-br from-[#0F2F58] to-[#1a4a7a] p-4 text-white shadow-lg transition-all hover:-translate-y-1 hover:shadow-xl sm:p-5"
+          >
+            <div className="absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/10 transition-transform group-hover:scale-125" />
+            <div className="absolute -bottom-10 -left-10 h-32 w-32 rounded-full bg-teal-400/10" />
+            <div className="relative">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/20 backdrop-blur sm:h-14 sm:w-14">
+                <Globe size={26} strokeWidth={2.2} className="text-white" />
+              </span>
+              <h2 className="mt-4 text-[15px] font-bold leading-tight text-white">
+                Website Admin{" "}
+                <ExternalLink size={12} className="inline ml-1 text-white/60" />
+              </h2>
+              <p className="mt-1 hidden text-[13px] leading-snug text-white/70 sm:block">
+                Manage blogs, services, testimonials &amp; AI messages
+              </p>
+              <p className="mt-3 text-[13px] font-semibold text-teal-300">
+                Open Panel →
+              </p>
+            </div>
+          </a>
+        )}
       </div>
 
       {/* Today */}

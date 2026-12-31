@@ -291,6 +291,8 @@ import {
   CalendarClock,
   CheckCircle2,
   ChevronRight,
+  ExternalLink,
+  Globe,
   Inbox,
   Mail,
   MessageCircle,
@@ -450,10 +452,10 @@ export default function Dashboard() {
   const { isAdmin, profile } = useAuth();
   const { stages } = useStages(); // Get dynamic stages from API
   const [days, setDays] = useState(30);
-  
+
   // Convert stages to STAGES format
-  const STAGES = stages.map(s => ({ key: s.key, name: s.label, hint: "" }));
-  
+  const STAGES = stages.map((s) => ({ key: s.key, name: s.label, hint: "" }));
+
   const stats = useQuery({
     queryKey: ["dashboard", days],
     queryFn: () => getDashboardStats(days),
@@ -501,7 +503,10 @@ export default function Dashboard() {
     );
 
   const by = s.leads_by_status || {};
-  const inProgress = ACTIVE_LEAD_STATUSES.reduce((n, key) => n + (by[key] || 0), 0);
+  const inProgress = ACTIVE_LEAD_STATUSES.reduce(
+    (n, key) => n + (by[key] || 0),
+    0,
+  );
   const totalLeads = Object.values(by).reduce((a, b) => a + b, 0);
   const stageMax = Math.max(1, ...STAGES.map((st) => by[st.key] || 0));
   const revenue = s.revenue_per_month.map((m) => ({
@@ -645,6 +650,37 @@ export default function Dashboard() {
           }
         />
       </div>
+
+      {/* ---- Admin Panel (Stanstead only) ---- */}
+      {(profile?.workspace?.software === "Stanstead Immigration" ||
+        profile?.workspace?.subdomain === "stanstead") && (
+        <a
+          href="https://admin.stansteadimmigration.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group card flex items-center gap-5 p-5 transition hover:-translate-y-0.5 hover:shadow-lift"
+        >
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0F2F58] to-[#12ACA2] text-white shadow-md">
+            <Globe size={28} strokeWidth={2} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[16px] font-bold text-ink group-hover:text-teal-700">
+              Website Admin Panel
+              <ExternalLink
+                size={14}
+                className="ml-1.5 inline text-slate-400 group-hover:text-teal-500"
+              />
+            </h3>
+            <p className="mt-0.5 text-[13px] leading-snug text-slate-500">
+              Manage your blogs, services, testimonials, AI messages &amp;
+              website content
+            </p>
+          </div>
+          <span className="hidden shrink-0 rounded-xl bg-teal-50 px-4 py-2 text-[13px] font-bold text-teal-700 ring-1 ring-teal-200 transition group-hover:bg-teal-100 sm:block">
+            Open Admin
+          </span>
+        </a>
+      )}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
         {/* ---- What needs attention ---- */}
